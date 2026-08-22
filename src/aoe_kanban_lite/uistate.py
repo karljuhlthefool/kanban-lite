@@ -60,6 +60,18 @@ def _clamp_text(value: str | None, max_len: int = 200) -> str | None:
     return value[: max_len - 1] + "…"
 
 
+# Section titles include a " (count)" suffix; reserve space for the suffix
+# so a single long column title cannot push the payload over the 64 KiB limit.
+_MAX_TITLE_SUFFIX_LEN = len(" (999999)")
+
+
+def _clamp_title(value: str, max_len: int = 200) -> str:
+    """Clamp a section title, leaving room for the appended row count."""
+    if len(value) + _MAX_TITLE_SUFFIX_LEN <= max_len:
+        return value
+    return value[: max_len - _MAX_TITLE_SUFFIX_LEN - 1] + "…"
+
+
 def _row_block(session: Session) -> dict[str, Any]:
     """Build a row block for a session inside a column."""
     sublabel_parts = [_clamp_text(session.tool)] if session.tool else []
@@ -93,7 +105,7 @@ def build_settings_page_payload(
         column_blocks.append(
             {
                 "kind": "section",
-                "title": f"{column.title} ({column.count})",
+                "title": f"{_clamp_title(column.title)} ({column.count})",
                 "badges": [{"text": str(column.count), "tone": column.tone}],
                 "boxed": True,
                 "children": children,
@@ -206,12 +218,14 @@ def _truncate_settings_payload(
 
     # Final safety pass: if the warning note pushed us back over the limit, or
     # if trimming rows alone wasn't enough, drop whole columns from the end.
+    # Allow removing the last column so an oversized Column.title never leaves
+    # us with a payload above the limit.
     while True:
         encoded = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         if len(encoded) <= max_bytes:
             break
         children = columns_block.get("children", [])
-        if len(children) <= 1:
+        if not children:
             break
         children.pop()
 

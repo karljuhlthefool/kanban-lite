@@ -49,6 +49,9 @@ def group_by_status(sessions: list[Session], excluded: set[str]) -> list[Column]
 
 def group_by_repo(sessions: list[Session], max_columns: int = 12) -> list[Column]:
     """Group sessions by repository, capped at max_columns with overflow."""
+    if max_columns < 1:
+        raise ValueError(f"max_columns must be at least 1, got {max_columns}")
+
     groups: dict[str, list[Session]] = {}
     scratch: list[Session] = []
 

@@ -1,5 +1,6 @@
 """Tests for board grouping."""
 
+import pytest
 from aoe_kanban_lite.board import group_by_repo, group_by_status, parse_excluded_statuses
 from aoe_kanban_lite.session_model import Session
 
@@ -92,3 +93,10 @@ def test_group_by_repo_single_column_combines_scratch_and_repos():
 def test_parse_excluded_statuses():
     assert parse_excluded_statuses("stopped, unknown") == {"stopped", "unknown"}
     assert parse_excluded_statuses("") == set()
+
+
+def test_group_by_repo_rejects_non_positive_max_columns():
+    sessions = [_session("1", "A", "Running", "/work/repo-a")]
+    for bad in [0, -1, -100]:
+        with pytest.raises(ValueError, match="max_columns"):
+            group_by_repo(sessions, max_columns=bad)

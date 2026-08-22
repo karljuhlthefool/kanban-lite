@@ -99,15 +99,20 @@ def test_settings_page_payload_adds_truncation_warning():
 def test_settings_page_payload_preserves_title_parentheses():
     """Regression: repo titles like 'api (legacy)' must keep the suffix."""
     sessions = [
-        _session("1", "A", "Running", "/work/api"),
-        _session("2", "B", "Idle", "/work/api"),
+        _session("1", "A", "Running", "/work/api (legacy)"),
+        _session("2", "B", "Idle", "/work/api (legacy)"),
     ]
     columns = group_by_repo(sessions)
     api_column = next(c for c in columns if "api" in c.title)
+    # Force truncation by adding many rows so the count-update path runs.
+    api_column.sessions.extend(
+        _session(str(i), f"S{i}", "Running", "/work/api (legacy)")
+        for i in range(200)
+    )
     payload = build_settings_page_payload("repo", [api_column])
     section = payload["blocks"][-1]["children"][0]
-    assert section["title"].startswith("api (")
-    assert section["title"].endswith("(2)")
+    assert section["title"].startswith("api (legacy) (")
+    assert section["title"].endswith("(202)")
 
 
 def test_truncation_warning_count_updates_after_column_drop():
@@ -123,10 +128,27 @@ def test_truncation_warning_count_updates_after_column_drop():
     notes = [b for b in truncated["blocks"] if b["kind"] == "note" and "Showing" in b.get("text", "")]
     assert len(notes) == 1
     warning = notes[0]["text"]
-    # Extract the displayed count and ensure it is less than 50.
+    # Derive the actual remaining row count from the surviving columns.
+    columns_block = [b for b in truncated["blocks"] if b["kind"] == "columns"][0]
+    remaining_rows = sum(
+        len([c for c in section.get("children", []) if c.get("kind") == "row"])
+        for section in columns_block.get("children", [])
+    )
     import re
 
     match = re.search(r"Showing (\d+) of 50", warning)
     assert match is not None
     displayed = int(match.group(1))
+    assert displayed == remaining_rows
     assert displayed < 50
+
+
+def test_truncation_drops_single_oversized_column_title():
+    """A lone column with an oversized title must still fit in the budget."""
+    long_title = "x" * 5_000
+    sessions = [_session("1", "A", "Running", f"/work/{long_title}")]
+    columns = group_by_repo(sessions, max_columns=1)
+    assert len(columns) == 1
+    payload = build_settings_page_payload("repo", columns)
+    encoded = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    assert len(encoded) <= 64 * 1024
